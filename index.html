@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Minerva Wallet Test Dapp (Testnet Only)</title>
+<style>body{font-family:system-ui,sans-serif;max-width:720px;margin:32px auto;padding:0 16px;line-height:1.5}button{display:block;margin:8px 0;padding:10px 14px;font-size:15px;cursor:pointer}pre{background:#111;color:#0f0;padding:12px;white-space:pre-wrap;word-break:break-all;min-height:120px}.warn{background:#fff3cd;border:1px solid #e6c200;padding:12px}</style>
+</head>
+<body>
+<h1>Minerva Wallet Test Dapp</h1>
+<p class="warn"><b>TESTNET ONLY. Do NOT approve any transaction.</b> When the Minerva review window opens, read it, take a screenshot, then click <b>Reject</b>. No funds should move. Never paste a seed phrase anywhere on this page.</p>
+<p>Token used: MTT on Minerva Testnet (chain 77138, 0x12d52), contract <code>0x411F287585f9aeaCfA1A03A229662e89B2e5B6f1</code>. Test: ERC-20 <code>transfer(own account, 1 MTT)</code> with value 0.</p>
+<div id="status">Status: waiting for provider…</div>
+<button id="btnConnect">1. Connect wallet (eth_requestAccounts)</button>
+<button id="btnChain">2. Show chain + account</button>
+<button id="btnTestnet">3. Switch to Minerva Testnet (0x12d52)</button>
+<button id="btnMainnet">Switch to Minerva Mainnet (0x12d53) — only if instructed</button>
+<button id="btnWm1">4. TEST W-M1: send ERC-20 transfer 1 MTT to self (with from)</button>
+<button id="btnWm2">5. TEST W-M2 step A: send same transfer WITHOUT from (opens review)</button>
+<button id="btnSwitchWhileOpen">6. TEST W-M2 step B: switch chain WHILE review is open (click only after review window appears)</button>
+<pre id="log"></pre>
+<script>
+const logEl = document.getElementById('log');
+const statusEl = document.getElementById('status');
+function log(...a){ logEl.textContent += a.map(x=>typeof x==='string'?x:JSON.stringify(x,null,2)).join(' ') + '\n'; }
+let provider = null;
+function setProvider(p, how){
+  if (provider) return;
+  provider = p;
+  statusEl.textContent = 'Provider found via ' + how + ': Minerva Wallet';
+  log('Provider found via', how);
+  provider.on && provider.on('chainChanged', (c)=>log('EVENT chainChanged:', c));
+  provider.on && provider.on('accountsChanged', (a)=>log('EVENT accountsChanged:', a));
+}
+window.addEventListener('eip6963:announceProvider', (e)=>{
+  if (e.detail && e.detail.info && e.detail.info.rdns === 'build.minerva.wallet') setProvider(e.detail.provider, 'EIP-6963 build.minerva.wallet');
+});
+window.dispatchEvent(new Event('eip6963:requestProvider'));
+setTimeout(()=>{
+  if (!provider && window.minerva) setProvider(window.minerva, 'window.minerva');
+  if (!provider && window.ethereum) setProvider(window.ethereum, 'window.ethereum');
+  if (!provider) { statusEl.textContent = 'NO PROVIDER FOUND — is Minerva Wallet installed and enabled for this site?'; log('No provider: window.minerva and window.ethereum are both missing.'); }
+}, 1500);
+async function getAccount(){
+  const accs = await provider.request({method:'eth_accounts'});
+  return accs && accs[0];
+}
+const MTT = '0x411F287585f9aeaCfA1A03A229662e89B2e5B6f1';
+function transferData(to){
+  const amount = (10n ** 18n).toString(16).padStart(64,'0');
+  return '0xa9059cbb' + to.slice(2).toLowerCase().padStart(64,'0') + amount;
+}
+document.getElementById('btnConnect').onclick = async ()=>{
+  try{ const a = await provider.request({method:'eth_requestAccounts'}); log('eth_requestAccounts =>', a); }
+  catch(e){ log('eth_requestAccounts ERROR:', e && e.message, 'code=', e && e.code); }
+};
+document.getElementById('btnChain').onclick = async ()=>{
+  try{
+    const chain = await provider.request({method:'eth_chainId'});
+    const accs = await provider.request({method:'eth_accounts'});
+    log('eth_chainId =>', chain, '(0x12d52=testnet 77138, 0x12d53=mainnet 77139)');
+    log('eth_accounts =>', accs);
+  } catch(e){ log('ERROR:', e && e.message); }
+};
+async function switchChain(hex){
+  try{ await provider.request({method:'wallet_switchEthereumChain', params:[{chainId: hex}]}); log('wallet_switchEthereumChain', hex, '=> ok (no confirmation shown by wallet)'); }
+  catch(e){ log('wallet_switchEthereumChain ERROR:', e && e.message, 'code=', e && e.code); }
+  try{ log('chain now:', await provider.request({method:'eth_chainId'})); }catch(e){}
+}
+document.getElementById('btnTestnet').onclick = ()=>switchChain('0x12d52');
+document.getElementById('btnMainnet').onclick = ()=>switchChain('0x12d53');
+document.getElementById('btnWm1').onclick = async ()=>{
+  try{
+    const me = await getAccount(); if(!me){ log('No account — connect first.'); return; }
+    const tx = {from: me, to: MTT, value: '0x0', data: transferData(me)};
+    log('Sending eth_sendTransaction (W-M1, with from):', tx);
+    log('NOW: watch the Minerva review window. Note the exact amount text, fee row, simulation status, warnings. Then click Reject in the wallet.');
+    const h = await provider.request({method:'eth_sendTransaction', params:[tx]});
+    log('eth_sendTransaction RESULT (approved!):', h);
+  } catch(e){ log('eth_sendTransaction ended:', e && e.message, 'code=', e && e.code, '(rejected by user = expected)'); }
+};
+document.getElementById('btnWm2').onclick = async ()=>{
+  try{
+    const me = await getAccount(); if(!me){ log('No account — connect first.'); return; }
+    const tx = {to: MTT, value: '0x0', data: transferData(me)};
+    log('Sending eth_sendTransaction (W-M2 step A, NO from field):', tx);
+    log('NOW: when the review window appears, click button 6 on THIS page to switch chain while it is open. Then Reject in the wallet.');
+    const h = await provider.request({method:'eth_sendTransaction', params:[tx]});
+    log('eth_sendTransaction RESULT (approved!):', h);
+  } catch(e){ log('eth_sendTransaction ended:', e && e.message, 'code=', e && e.code, '(rejected by user = expected)'); }
+};
+document.getElementById('btnSwitchWhileOpen').onclick = async ()=>{
+  const before = await provider.request({method:'eth_chainId'}).catch(()=> '?');
+  log('Chain before switch (as seen by dapp):', before);
+  await switchChain(before === '0x12d52' ? '0x12d53' : '0x12d52');
+  log('Switched while review open. Check: did the review window update its Network line? (Expected bug: it does NOT update.) Then Reject.');
+};
+</script>
+</body>
+</html>
